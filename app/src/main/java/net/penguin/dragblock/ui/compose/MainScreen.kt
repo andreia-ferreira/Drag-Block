@@ -42,6 +42,9 @@ import net.penguin.dragblock.ui.theme.sizes
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+private const val PUZZLE_PIECE_DRAG_DEVIATION = 200
+private const val PUZZLE_PIECE_TOLERANCE_THRESHOLD = 200
+
 sealed class PuzzlePieceAction {
     data class OnDrag(val offset: Offset) : PuzzlePieceAction()
     data object OnDragEnd : PuzzlePieceAction()
@@ -94,7 +97,14 @@ fun MainScreen(
                         }
 
                         is PuzzlePieceAction.OnDrag -> {
-                            puzzlePieceOffset += it.offset
+                            puzzlePieceOffset += if (puzzlePieceOffset == Offset.Zero) {
+                                Offset(
+                                    x = it.offset.x + PUZZLE_PIECE_DRAG_DEVIATION,
+                                    y = it.offset.y
+                                )
+                            } else {
+                                it.offset
+                            }
                         }
 
                         is PuzzlePieceAction.OnGlobalPositionChanged -> {
@@ -125,7 +135,8 @@ fun MainScreen(
         val currentHoveredIndexes = mutableListOf<Int>()
         puzzlePiecesCenter.forEach { center ->
             val distances = cellsCenter.map { calculateDistance(center, it) }
-            val hoveredIndex = distances.indexOf(distances.min().takeIf { it <= 200 })
+            val hoveredIndex =
+                distances.indexOf(distances.min().takeIf { it <= PUZZLE_PIECE_TOLERANCE_THRESHOLD })
 
             if (!currentHoveredIndexes.contains(hoveredIndex) && hoveredIndex != -1) {
                 currentHoveredIndexes.add(hoveredIndex)
