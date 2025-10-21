@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import net.penguin.dragblock.model.Cell
 import net.penguin.dragblock.model.Grid
-import net.penguin.dragblock.model.PuzzlePiece
 import javax.inject.Inject
 
 @HiltViewModel
@@ -14,35 +13,45 @@ class MainViewModel @Inject constructor() : ViewModel() {
     private val _gridState: MutableStateFlow<Grid> = MutableStateFlow(TEST_GRID)
     val gridState: StateFlow<Grid> = _gridState
 
-    private val _puzzlePieces: MutableStateFlow<PuzzlePiece> =
+    private val _puzzlePieces: MutableStateFlow<Grid> =
         MutableStateFlow(TEST_PUZZLE_PIECE)
-    val puzzlePiece: StateFlow<PuzzlePiece> = _puzzlePieces
+    val puzzlePiece: StateFlow<Grid> = _puzzlePieces
 
-    fun onBlockPlaced(indexes: List<Int>) {
+    fun onBlockPlaced(positions: List<Pair<Int, Int>>) {
         _gridState.value = _gridState.value.copy(
-            cells = _gridState.value.cells.mapIndexed { index, cell ->
-                if (index in indexes) {
-                    cell.copy(Cell.Type.FILLED)
-                } else cell
+            cells = _gridState.value.cells.mapIndexed { rowIndex, row ->
+                row.mapIndexed { colIndex, col ->
+                    if (positions.contains(rowIndex to colIndex)) {
+                        col.copy(Cell.Type.FILLED)
+                    } else {
+                        col
+                    }
+                }
             }
         )
     }
 
     companion object {
         val TEST_GRID = Grid(
-            rowSize = 2,
             cells = listOf(
-                Cell(Cell.Type.ACTIVE),
-                Cell(Cell.Type.ACTIVE),
-                Cell(Cell.Type.ACTIVE),
-                Cell(Cell.Type.ACTIVE),
-            )
+                listOf(
+                    Cell(Cell.Type.ACTIVE),
+                    Cell(Cell.Type.ACTIVE)
+                ),
+                listOf(
+                    Cell(Cell.Type.ACTIVE),
+                    Cell(Cell.Type.ACTIVE)
+                ),
+            ),
         )
 
-        val TEST_PUZZLE_PIECE = PuzzlePiece(
-            cells = listOf(Cell(Cell.Type.FILLED), Cell(Cell.Type.FILLED)),
-            rows = 1,
-            columns = 2
+        val TEST_PUZZLE_PIECE = Grid(
+            cells = listOf(
+                listOf(
+                    Cell(Cell.Type.ACTIVE),
+                    Cell(Cell.Type.ACTIVE)
+                )
+            )
         )
     }
 }

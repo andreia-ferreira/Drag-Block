@@ -36,7 +36,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.penguin.dragblock.MainViewModel
 import net.penguin.dragblock.model.Cell
 import net.penguin.dragblock.model.Grid
-import net.penguin.dragblock.model.PuzzlePiece
 import net.penguin.dragblock.ui.theme.DragBlockTheme
 import net.penguin.dragblock.ui.theme.sizes
 import kotlin.math.roundToInt
@@ -48,7 +47,8 @@ private const val PUZZLE_PIECE_TOLERANCE_THRESHOLD = 200
 sealed class PuzzlePieceAction {
     data class OnDrag(val offset: Offset) : PuzzlePieceAction()
     data object OnDragEnd : PuzzlePieceAction()
-    data class OnGlobalPositionChanged(val index: Int, val center: Offset) : PuzzlePieceAction()
+    data class OnGlobalPositionChanged(val position: Pair<Int, Int>, val center: Offset) :
+        PuzzlePieceAction()
 }
 
 @Composable
@@ -61,17 +61,23 @@ fun MainScreen(
 
     var puzzlePieceOffset by remember { mutableStateOf(Offset.Zero) }
     val puzzlePiecesCenter = remember {
-        mutableStateListOf<Offset>().apply {
-            repeat(puzzlePiece.cells.size) { add(Offset.Zero) }
+        mutableStateListOf<MutableList<Offset>>().apply {
+            repeat(puzzlePiece.cells.size) {
+                val row = MutableList(puzzlePiece.cells[it].size) { Offset.Zero }
+                add(row)
+            }
         }
     }
     val cellsCenter = remember {
-        mutableStateListOf<Offset>().apply {
-            repeat(grid.cells.size) { add(Offset.Zero) }
+        mutableStateListOf<MutableList<Offset>>().apply {
+            repeat(grid.cells.size) {
+                val row = MutableList(grid.cells[it].size) { Offset.Zero }
+                add(row)
+            }
         }
     }
-    val hoveredCellIndexes by remember {
-        derivedStateOf { mutableStateListOf<Int>() }
+    val hoveredCellPositions by remember {
+        derivedStateOf { mutableStateListOf<Pair<Int, Int>>() }
     }
 
     Surface(modifier.fillMaxSize()) {
@@ -88,8 +94,8 @@ fun MainScreen(
                 onAction = {
                     when (it) {
                         PuzzlePieceAction.OnDragEnd -> {
-                            if (hoveredCellIndexes.isNotEmpty()) {
-                                viewModel.onBlockPlaced(hoveredCellIndexes)
+                            if (hoveredCellPositions.isNotEmpty()) {
+                                viewModel.onBlockPlaced(hoveredCellPositions)
                                 puzzlePieceOffset = Offset.Zero
                             } else {
                                 puzzlePieceOffset = Offset.Zero
@@ -108,7 +114,7 @@ fun MainScreen(
                         }
 
                         is PuzzlePieceAction.OnGlobalPositionChanged -> {
-                            puzzlePiecesCenter[it.index] = it.center
+                            puzzlePiecesCenter[it.position.first][it.position.second] = it.center
                         }
                     }
                 }
@@ -119,41 +125,89 @@ fun MainScreen(
                     .weight(1f)
                     .fillMaxSize(),
                 gridState = grid,
-                hoveredCellIndexes = hoveredCellIndexes,
-                onCellPositioned = { index, rect ->
-                    cellsCenter[index] = rect.center
+                hoveredCellIndexes = hoveredCellPositions,
+                onCellPositioned = { position, rect ->
+                    cellsCenter[position.first][position.second] = rect.center
                 }
             )
         }
     }
 
     LaunchedEffect(puzzlePieceOffset, cellsCenter, puzzlePiece) {
-        if (hoveredCellIndexes.isNotEmpty() || puzzlePieceOffset == Offset.Zero) {
+        if (hoveredCellPositions.isNotEmpty() || puzzlePieceOffset == Offset.Zero) {
             println("cleared list")
-            hoveredCellIndexes.clear()
-        }
-        val currentHoveredIndexes = mutableListOf<Int>()
-        puzzlePiecesCenter.forEach { center ->
-            val distances = cellsCenter.map { calculateDistance(center, it) }
-            val hoveredIndex =
-                distances.indexOf(distances.min().takeIf { it <= PUZZLE_PIECE_TOLERANCE_THRESHOLD })
-
-            if (!currentHoveredIndexes.contains(hoveredIndex) && hoveredIndex != -1) {
-                currentHoveredIndexes.add(hoveredIndex)
-            }
+            hoveredCellPositions.clear()
         }
 
-        if (currentHoveredIndexes.size == puzzlePiece.cells.size) {
-            hoveredCellIndexes.addAll(currentHoveredIndexes)
-            println("currentHoveredIndexes $currentHoveredIndexes")
+        val currentHoveredPositions =
+            getCurrentHoveredPositions(grid, cellsCenter, puzzlePiecesCenter)
+
+        if (isValidShape(puzzlePiecesCenter, currentHoveredPositions)) {
+            hoveredCellPositions.addAll(currentHoveredPositions)
+            println("currentHoveredIndexes $currentHoveredPositions")
         }
     }
+}
+
+private fun getCurrentHoveredPositions(
+    grid: Grid,
+    gridCellsCenter: List<List<Offset>>,
+    puzzlePiecesCenter: List<List<Offset>>
+): MutableList<Pair<Int, Int>> {
+    val currentHoveredPositions: MutableList<Pair<Int, Int>> = mutableListOf()
+    puzzlePiecesCenter.forEach { puzzleRow ->
+        puzzleRow.forEach { offset ->
+            var closestDistance = Float.MAX_VALUE
+            var closestPosition: Pair<Int, Int>? = null
+
+            grid.cells.forEachIndexed { gridRowIndex, gridRow ->
+                gridRow
+                    .filter { it.type == Cell.Type.ACTIVE }
+                    .mapIndexed { gridColIndex, gridOffset ->
+                        val distance = calculateDistance(
+                            offset,
+                            gridCellsCenter[gridRowIndex][gridColIndex]
+                        ).takeIf { it <= PUZZLE_PIECE_TOLERANCE_THRESHOLD }
+                        if (!currentHoveredPositions.contains(gridRowIndex to gridColIndex) && distance?.let { it < closestDistance } ?: false) {
+                            closestDistance = distance
+                            closestPosition = gridRowIndex to gridColIndex
+                        }
+                    }
+            }
+
+            closestPosition?.let {
+                currentHoveredPositions.add(it)
+            }
+        }
+    }
+
+    return currentHoveredPositions
+}
+
+private fun isValidShape(
+    puzzlePiecesCenter: List<List<Offset>>,
+    currentHoveredPositions: MutableList<Pair<Int, Int>>
+): Boolean {
+    val puzzleRows = puzzlePiecesCenter.size
+    val puzzleCols = puzzlePiecesCenter.firstOrNull()?.size ?: 0
+
+    val groupedByRow = currentHoveredPositions.groupBy { it.first }
+    val hoveredRows = groupedByRow.size
+    val hoveredCols = groupedByRow.values.maxOfOrNull { it.size } ?: 0
+
+    return hoveredRows == puzzleRows && hoveredCols == puzzleCols
+}
+
+private fun calculateDistance(a: Offset, b: Offset): Float {
+    val dx = a.x - b.x
+    val dy = a.y - b.y
+    return sqrt(dx * dx + dy * dy)
 }
 
 @Composable
 private fun PuzzlePieces(
     modifier: Modifier = Modifier,
-    puzzlePiece: PuzzlePiece,
+    puzzlePiece: Grid,
     currentPieceOffset: Offset,
     onAction: (PuzzlePieceAction) -> Unit
 ) {
@@ -162,10 +216,9 @@ private fun PuzzlePieces(
             modifier = Modifier.align(Alignment.Center)
         ) {
             Column {
-                repeat(puzzlePiece.rows) { row ->
+                (puzzlePiece.cells).forEachIndexed { rowIndex, row ->
                     Row {
-                        repeat(puzzlePiece.columns) { column ->
-                            val index = row * puzzlePiece.columns + column
+                        row.forEachIndexed { colIndex, col ->
                             Cell(
                                 modifier = Modifier
                                     .offset {
@@ -188,12 +241,12 @@ private fun PuzzlePieces(
                                     .onGloballyPositioned {
                                         onAction(
                                             PuzzlePieceAction.OnGlobalPositionChanged(
-                                                index = index,
+                                                position = rowIndex to colIndex,
                                                 center = it.boundsInRoot().center
                                             )
                                         )
                                     },
-                                type = puzzlePiece.cells[index].type,
+                                type = puzzlePiece.cells[rowIndex][colIndex].type,
                                 isHighlighted = false,
                             )
                         }
@@ -204,32 +257,25 @@ private fun PuzzlePieces(
     }
 }
 
-private fun calculateDistance(a: Offset, b: Offset): Float {
-    val dx = a.x - b.x
-    val dy = a.y - b.y
-    return sqrt(dx * dx + dy * dy)
-}
-
 @Composable
 private fun Grid(
     modifier: Modifier = Modifier,
     gridState: Grid,
-    hoveredCellIndexes: List<Int>,
-    onCellPositioned: (Int, Rect) -> Unit
+    hoveredCellIndexes: List<Pair<Int, Int>>,
+    onCellPositioned: (Pair<Int, Int>, Rect) -> Unit
 ) {
     Box(modifier) {
         Column(modifier = Modifier.align(Alignment.Center)) {
-            repeat(gridState.rowSize) { row ->
+            (gridState.cells).forEachIndexed { rowIndex, row ->
                 Row {
-                    repeat(gridState.rowSize) { column ->
-                        val index = row * gridState.rowSize + column
+                    row.forEachIndexed { colIndex, col ->
                         Cell(
                             modifier = Modifier
                                 .onGloballyPositioned {
-                                    onCellPositioned(index, it.boundsInRoot())
+                                    onCellPositioned(rowIndex to colIndex, it.boundsInRoot())
                                 },
-                            type = gridState.cells[index].type,
-                            isHighlighted = hoveredCellIndexes.contains(index),
+                            type = gridState.cells[rowIndex][colIndex].type,
+                            isHighlighted = hoveredCellIndexes.contains(rowIndex to colIndex),
                         )
                     }
                 }
