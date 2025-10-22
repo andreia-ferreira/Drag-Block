@@ -140,7 +140,12 @@ fun MainScreen(
         }
 
         val currentHoveredPositions =
-            getCurrentHoveredPositions(grid, cellsCenter, puzzlePiecesCenter)
+            getCurrentHoveredPositions(
+                grid = grid,
+                puzzlePiece = puzzlePiece,
+                gridCellsCenter = cellsCenter,
+                puzzlePiecesCenter = puzzlePiecesCenter
+            )
 
         if (isValidShape(puzzlePiecesCenter, currentHoveredPositions)) {
             hoveredCellPositions.addAll(currentHoveredPositions)
@@ -151,34 +156,37 @@ fun MainScreen(
 
 private fun getCurrentHoveredPositions(
     grid: Grid,
+    puzzlePiece: Grid,
     gridCellsCenter: List<List<Offset>>,
     puzzlePiecesCenter: List<List<Offset>>
 ): MutableList<Pair<Int, Int>> {
     val currentHoveredPositions: MutableList<Pair<Int, Int>> = mutableListOf()
-    puzzlePiecesCenter.forEach { puzzleRow ->
-        puzzleRow.forEach { offset ->
-            var closestDistance = Float.MAX_VALUE
-            var closestPosition: Pair<Int, Int>? = null
+    puzzlePiece.cells.forEachIndexed { puzzleRowIndex, puzzleRow ->
+        puzzleRow
+            .filter { it.type == Cell.Type.ACTIVE }
+            .forEachIndexed { puzzleColIndex, _ ->
+                var closestDistance = Float.MAX_VALUE
+                var closestPosition: Pair<Int, Int>? = null
 
-            grid.cells.forEachIndexed { gridRowIndex, gridRow ->
-                gridRow
-                    .filter { it.type == Cell.Type.ACTIVE }
-                    .mapIndexed { gridColIndex, gridOffset ->
-                        val distance = calculateDistance(
-                            offset,
-                            gridCellsCenter[gridRowIndex][gridColIndex]
-                        ).takeIf { it <= PUZZLE_PIECE_TOLERANCE_THRESHOLD }
-                        if (!currentHoveredPositions.contains(gridRowIndex to gridColIndex) && distance?.let { it < closestDistance } ?: false) {
-                            closestDistance = distance
-                            closestPosition = gridRowIndex to gridColIndex
+                grid.cells.forEachIndexed { gridRowIndex, gridRow ->
+                    gridRow
+                        .filter { it.type == Cell.Type.ACTIVE }
+                        .mapIndexed { gridColIndex, gridOffset ->
+                            val distance = calculateDistance(
+                                puzzlePiecesCenter[puzzleRowIndex][puzzleColIndex],
+                                gridCellsCenter[gridRowIndex][gridColIndex]
+                            ).takeIf { it <= PUZZLE_PIECE_TOLERANCE_THRESHOLD }
+                            if (!currentHoveredPositions.contains(gridRowIndex to gridColIndex) && distance?.let { it < closestDistance } ?: false) {
+                                closestDistance = distance
+                                closestPosition = gridRowIndex to gridColIndex
+                            }
                         }
-                    }
-            }
+                }
 
-            closestPosition?.let {
-                currentHoveredPositions.add(it)
+                closestPosition?.let {
+                    currentHoveredPositions.add(it)
+                }
             }
-        }
     }
 
     return currentHoveredPositions

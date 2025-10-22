@@ -50,6 +50,10 @@ class MainViewModel @Inject constructor() : ViewModel() {
                 listOf(
                     Cell(Cell.Type.ACTIVE),
                     Cell(Cell.Type.ACTIVE)
+                ),
+                listOf(
+                    Cell(Cell.Type.ACTIVE),
+                    Cell(Cell.Type.EMPTY)
                 )
             )
         )
